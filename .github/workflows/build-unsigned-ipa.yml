@@ -1,0 +1,60 @@
+name: Build unsigned iOS IPA
+
+'on':
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 45
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Locate Xcode project
+        id: locate
+        shell: bash
+        run: |
+          set -euo pipefail
+          PROJECT="$(find . -maxdepth 5 -name 'PS5InspiredLauncher.xcodeproj' -print -quit)"
+          if [ -z "$PROJECT" ]; then
+            echo "PS5InspiredLauncher.xcodeproj was not found"
+            exit 1
+          fi
+          echo "project=$PROJECT" >> "$GITHUB_OUTPUT"
+
+      - name: Build app
+        run: |
+          set -euo pipefail
+          xcodebuild \
+            -project "${{ steps.locate.outputs.project }}" \
+            -scheme PS5InspiredLauncher \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath "$RUNNER_TEMP/DerivedData" \
+            CODE_SIGNING_ALLOWED=NO \
+            clean build
+
+      - name: Package unsigned IPA
+        run: |
+          set -euo pipefail
+          APP="$RUNNER_TEMP/DerivedData/Build/Products/Release-iphoneos/PS5InspiredLauncher.app"
+          test -d "$APP"
+          test -f "$APP/Info.plist"
+          mkdir -p "$RUNNER_TEMP/package/Payload"
+          ditto "$APP" "$RUNNER_TEMP/package/Payload/PS5InspiredLauncher.app"
+          cd "$RUNNER_TEMP/package"
+          /usr/bin/zip -qry "$GITHUB_WORKSPACE/PS5InspiredLauncher-unsigned.ipa" Payload
+          /usr/bin/unzip -t "$GITHUB_WORKSPACE/PS5InspiredLauncher-unsigned.ipa"
+
+      - name: Upload IPA artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: PS5InspiredLauncher-unsigned-IPA
+          path: PS5InspiredLauncher-unsigned.ipa
+          if-no-files-found: error
+          retention-days: 7
